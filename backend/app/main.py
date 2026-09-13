@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
+from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.logging import request_id_ctx_var, setup_logging
 from app.core.security import limiter
@@ -209,3 +210,10 @@ async def health_check() -> dict[str, str]:
         "version": settings.VERSION,
         "environment": settings.ENVIRONMENT,
     }
+
+
+# ==============================================================================
+# API Version 1 Routes
+# ==============================================================================
+app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+

@@ -67,6 +67,24 @@ def verify_api_key(plain_api_key: str, hashed_api_key: str) -> bool:
         return False
 
 
+def hash_password(password: str) -> str:
+    """Hash a user password using bcrypt with salt."""
+    salt = bcrypt.gensalt(rounds=12)
+    hashed_bytes = bcrypt.hashpw(password.encode("utf-8"), salt)
+    return hashed_bytes.decode("utf-8")
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify a plain password against its bcrypt hash in constant time."""
+    try:
+        return bcrypt.checkpw(
+            plain_password.encode("utf-8"),
+            hashed_password.encode("utf-8")
+        )
+    except Exception:
+        return False
+
+
 # ==============================================================================
 # 3. JWT Token Helpers (Dashboard Authentication)
 # ==============================================================================
@@ -75,12 +93,13 @@ def create_access_token(
     expires_delta: timedelta | None = None,
     extra_claims: dict[str, Any] | None = None
 ) -> str:
-    """Create a signed JWT access token."""
+    """Create a short-lived signed JWT access token (~15 minutes)."""
     now = datetime.now(timezone.utc)
     if expires_delta:
         expire = now + expires_delta
     else:
-        expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        # Default short-lived access token: 15 minutes
+        expire = now + timedelta(minutes=15)
 
     to_encode: dict[str, Any] = {
         "sub": str(subject),
@@ -101,7 +120,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
     """Decode and validate a signed JWT access token.
 
     Raises:
-        JWTError: If token signature is invalid or token is expired.
+        JWTError: If token signature is invalid, expired, or wrong type.
     """
     secret = settings.JWT_SECRET or "dev_fallback_secret_key"
     payload = jwt.decode(
@@ -110,6 +129,49 @@ def decode_access_token(token: str) -> dict[str, Any]:
         algorithms=[settings.JWT_ALGORITHM],
         options={"verify_exp": True, "verify_sub": True}
     )
+    if payload.get("type") != "access_token":
+        raise JWTError("Invalid token type: expected access_token")
+    return payload
+
+
+def create_refresh_token(
+    subject: str | Any,
+    expires_delta: timedelta | None = None
+) -> str:
+    """Create a long-lived signed JWT refresh token (default 7 days)."""
+    now = datetime.now(timezone.utc)
+    if expires_delta:
+        expire = now + expires_delta
+    else:
+        expire = now + timedelta(days=7)
+
+    to_encode: dict[str, Any] = {
+        "sub": str(subject),
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
+        "type": "refresh_token"
+    }
+
+    secret = settings.JWT_SECRET or "dev_fallback_secret_key"
+    encoded_jwt = jwt.encode(to_encode, secret, algorithm=settings.JWT_ALGORITHM)
+    return encoded_jwt
+
+
+def decode_refresh_token(token: str) -> dict[str, Any]:
+    """Decode and validate a signed JWT refresh token.
+
+    Raises:
+        JWTError: If token signature is invalid, expired, or wrong type.
+    """
+    secret = settings.JWT_SECRET or "dev_fallback_secret_key"
+    payload = jwt.decode(
+        token,
+        secret,
+        algorithms=[settings.JWT_ALGORITHM],
+        options={"verify_exp": True, "verify_sub": True}
+    )
+    if payload.get("type") != "refresh_token":
+        raise JWTError("Invalid token type: expected refresh_token")
     return payload
 
 

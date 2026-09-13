@@ -15,6 +15,7 @@ from app.database.models import (
     Query,
     QueryExecution,
     Recommendation,
+    User,
 )
 from app.database.session import (
     async_engine,
@@ -28,6 +29,7 @@ __all__ = [
     "Base",
     "EncryptedJSON",
     "EncryptedString",
+    "User",
     "Project",
     "AnalysisRun",
     "Query",
