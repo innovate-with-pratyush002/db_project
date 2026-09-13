@@ -1,0 +1,111 @@
+# ==============================================================================
+# db-analyzer Multi-Service Docker Compose Architecture
+# Services:
+#   1. analyzer-db: PostgreSQL 16 internal metadata & findings storage
+#   2. analyzer-api: FastAPI analyzer engine (built from backend/)
+#   3. dashboard: Next.js frontend UI (built from frontend/)
+#
+# Usage:
+#   From docker/ directory:
+#     docker compose up --build -d
+#   From project root:
+#     docker compose -f docker/docker-compose.yml up --build -d
+# ==============================================================================
+
+services:
+  # ============================================================================
+  # 1. analyzer-db
+  # The analyzer's internal database (PostgreSQL 16).
+  # Stores analysis runs, intercepted queries, findings, risk metrics, and reports.
+  # Distinct from the target application database being analyzed.
+  # ============================================================================
+  analyzer-db:
+    image: postgres:16-alpine
+    container_name: db-analyzer-db
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      POSTGRES_DB: ${ANALYZER_DB_NAME:-analyzer_db}
+      POSTGRES_USER: ${ANALYZER_DB_USER:-analyzer_user}
+      # Security requirement: Password must be supplied via .env. Fails if unset.
+      POSTGRES_PASSWORD: ${ANALYZER_DB_PASSWORD:?ANALYZER_DB_PASSWORD must be set in .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - analyzer_db_data:/var/lib/postgresql/data
+    ports:
+      - "${ANALYZER_DB_PORT:-5432}:5432"
+    networks:
+      - db_analyzer_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-analyzer_user} -d $${POSTGRES_DB:-analyzer_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ============================================================================
+  # 2. analyzer-api
+  # The core FastAPI backend service.
+  # Handles query ingestion, deterministic rule detection (N+1, missing indexes,
+  # expensive joins, transaction locks), LLM remediation, and serves REST APIs.
+  # ============================================================================
+  analyzer-api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: db-analyzer-api
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      # Direct connection within the Docker network
+      ANALYZER_DB_HOST: analyzer-db
+      ANALYZER_DB_PORT: 5432
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    networks:
+      - db_analyzer_net
+    depends_on:
+      analyzer-db:
+        condition: service_healthy
+
+  # ============================================================================
+  # 3. dashboard
+  # Next.js 14 web dashboard.
+  # Displays health scores, interactive query flamegraphs, plan trees,
+  # and AI-generated remediation diffs for developers.
+  # ============================================================================
+  dashboard:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: db-analyzer-dashboard
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks:
+      - db_analyzer_net
+    depends_on:
+      - analyzer-api
+
+# ==============================================================================
+# Isolated Bridge Network
+# ==============================================================================
+networks:
+  db_analyzer_net:
+    name: db_analyzer_network
+    driver: bridge
+
+# ==============================================================================
+# Named Persistent Volumes
+# ==============================================================================
+volumes:
+  analyzer_db_data:
+    name: db_analyzer_postgres_data
+    driver: local

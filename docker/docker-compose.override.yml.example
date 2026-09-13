@@ -1,0 +1,51 @@
+# ==============================================================================
+# docker-compose.override.yml.example
+# Local Development Overrides Template for db-analyzer
+#
+# INSTRUCTIONS:
+# 1. Copy this file to docker-compose.override.yml:
+#      cp docker-compose.override.yml.example docker-compose.override.yml
+# 2. docker-compose.override.yml is automatically loaded by Docker Compose
+#    and is excluded from git version control (.gitignore).
+# 3. Customize volume mounts, reload commands, or ports for active development.
+# ==============================================================================
+
+services:
+  # ============================================================================
+  # analyzer-db (Local Dev Overrides)
+  # Expose direct database port for inspection tools (TablePlus, DBeaver, psql)
+  # ============================================================================
+  analyzer-db:
+    ports:
+      - "5432:5432"
+
+  # ============================================================================
+  # analyzer-api (Local Dev Overrides)
+  # Mounts local source code into container for hot-reloading with uvicorn.
+  # ============================================================================
+  analyzer-api:
+    volumes:
+      # Mount host backend source into container working directory
+      - ../backend:/app:ro # or :rw if generating local migration scripts
+    environment:
+      - DEBUG=true
+      - LOG_LEVEL=DEBUG
+      - RELOAD=true
+    # Run uvicorn with live reload for development
+    command: ["uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"]
+
+  # ============================================================================
+  # dashboard (Local Dev Overrides)
+  # Mounts local frontend source into container with isolated node_modules volume.
+  # ============================================================================
+  dashboard:
+    volumes:
+      # Mount host frontend source
+      - ../frontend:/app
+      # Prevent host node_modules from overwriting container node_modules
+      - /app/node_modules
+      - /app/.next
+    environment:
+      - NODE_ENV=development
+    # Start Next.js development server
+    command: ["npm", "run", "dev"]
