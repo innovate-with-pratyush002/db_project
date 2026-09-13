@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "db-analyzer-sdk"
+version = "0.1.0"
+description = "Lightweight, non-blocking query capture and sanitization SDK for Python + PostgreSQL"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [
+    { name = "db-analyzer contributors" }
+]
+dependencies = []
+
+[project.optional-dependencies]
+sqlalchemy = ["sqlalchemy>=1.4.0"]
+asyncpg = ["asyncpg>=0.28.0"]
+all = ["sqlalchemy>=1.4.0", "asyncpg>=0.28.0"]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "sqlalchemy>=2.0.0",
+    "asyncpg>=0.29.0",
+]
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+addopts = "-q -v"
+testpaths = ["tests"]
+asyncio_mode = "auto"
