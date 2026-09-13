@@ -8,6 +8,17 @@ from app.analyzer.interceptor import (
     instrument_asyncpg,
     instrument_engine,
 )
+from app.analyzer.plan_analyzer import (
+    BufferStats,
+    ExecutionPlanResult,
+    JoinNodeInfo,
+    OperationInfo,
+    ScanNodeInfo,
+    explain_query,
+    explain_query_connection,
+    is_safe_select_query,
+    parse_execution_plan,
+)
 from app.analyzer.query_analyzer import (
     QueryAnalysisSummary,
     QueryExecutionItem,
@@ -34,5 +45,15 @@ __all__ = [
     "QueryGroupStats",
     "QueryPatternSummary",
     "QueryAnalysisSummary",
+    "explain_query",
+    "explain_query_connection",
+    "is_safe_select_query",
+    "parse_execution_plan",
+    "ExecutionPlanResult",
+    "ScanNodeInfo",
+    "JoinNodeInfo",
+    "OperationInfo",
+    "BufferStats",
 ]
+
 
