@@ -7,11 +7,13 @@ Provides robust cryptography helpers for:
 """
 
 import hmac
+import json
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import bcrypt
+from cryptography.fernet import Fernet, InvalidToken
 from jose import JWTError, jwt
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -109,3 +111,65 @@ def decode_access_token(token: str) -> dict[str, Any]:
         options={"verify_exp": True, "verify_sub": True}
     )
     return payload
+
+
+# ==============================================================================
+# 4. Target Database Credential Encryption (Fernet / AES-128-CBC)
+# Never store database passwords or connection URLs in plaintext!
+# ==============================================================================
+def generate_fernet_key() -> str:
+    """Generate a new 32-byte url-safe base64 Fernet encryption key."""
+    return Fernet.generate_key().decode("utf-8")
+
+
+def get_fernet(key: str | None = None) -> Fernet:
+    """Retrieve initialized Fernet cipher instance from key or settings."""
+    encryption_key = key or settings.DB_ENCRYPTION_KEY
+    if not encryption_key:
+        raise ValueError(
+            "CRITICAL SECURITY ERROR: Database encryption key is missing or not configured."
+        )
+    return Fernet(encryption_key.encode("utf-8"))
+
+
+def encrypt_string(plain_text: str, key: str | None = None) -> str:
+    """Encrypt a plaintext string using Fernet.
+
+    Returns:
+        str: URL-safe base64-encoded ciphertext string.
+    """
+    if plain_text is None:
+        return None
+    fernet = get_fernet(key)
+    encrypted_bytes = fernet.encrypt(plain_text.encode("utf-8"))
+    return encrypted_bytes.decode("utf-8")
+
+
+def decrypt_string(cipher_text: str, key: str | None = None) -> str:
+    """Decrypt a Fernet ciphertext back to plaintext.
+
+    Raises:
+        InvalidToken: If key is invalid or ciphertext was corrupted/tampered with.
+    """
+    if cipher_text is None:
+        return None
+    fernet = get_fernet(key)
+    decrypted_bytes = fernet.decrypt(cipher_text.encode("utf-8"))
+    return decrypted_bytes.decode("utf-8")
+
+
+def encrypt_json(data: Any, key: str | None = None) -> str:
+    """Serialize a dictionary/object to JSON and encrypt it."""
+    if data is None:
+        return None
+    json_str = json.dumps(data)
+    return encrypt_string(json_str, key=key)
+
+
+def decrypt_json(cipher_text: str, key: str | None = None) -> Any:
+    """Decrypt a Fernet ciphertext and deserialize JSON back to Python object."""
+    if cipher_text is None:
+        return None
+    json_str = decrypt_string(cipher_text, key=key)
+    return json.loads(json_str)
+

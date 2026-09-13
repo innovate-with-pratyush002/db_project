@@ -58,6 +58,14 @@ class Settings(BaseSettings):
         description="Allowed CORS origin domains"
     )
 
+    # Target Database Credentials Encryption Key (Fernet 32-byte urlsafe base64)
+    # Stored encrypted in projects.postgres_connection_config
+    DB_ENCRYPTION_KEY: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DB_ENCRYPTION_KEY", "ENCRYPTION_KEY"),
+        description="Fernet key for encrypting target database connection configurations at rest."
+    )
+
     # Server Configuration
     BACKEND_HOST: str = "0.0.0.0"
     BACKEND_PORT: int = 8000
@@ -137,10 +145,24 @@ class Settings(BaseSettings):
                     "CRITICAL SECURITY CONFIGURATION ERROR: Production DATABASE_URL must be "
                     "configured with strong non-default credentials."
                 )
+
+            # 4. Target DB Encryption key must be provided and not empty or placeholder
+            if not self.DB_ENCRYPTION_KEY:
+                raise ValueError(
+                    "CRITICAL SECURITY CONFIGURATION ERROR: DB_ENCRYPTION_KEY must be "
+                    "configured in production to encrypt target database credentials at rest."
+                )
+            if "replace" in self.DB_ENCRYPTION_KEY.lower():
+                raise ValueError(
+                    "CRITICAL SECURITY CONFIGURATION ERROR: DB_ENCRYPTION_KEY contains "
+                    "a placeholder value."
+                )
         else:
             # In development/test mode, fallback to dev secret if not provided
             if not self.JWT_SECRET:
                 self.JWT_SECRET = "dev_only_insecure_jwt_secret_key_change_for_production_32chars"
+            if not self.DB_ENCRYPTION_KEY:
+                self.DB_ENCRYPTION_KEY = "K2JNEb4BSLdI-7Axj-63hf5Hu0b2hJZP3-2aF6N9e4c="
 
         return self
 
