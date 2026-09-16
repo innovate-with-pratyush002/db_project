@@ -191,10 +191,14 @@ async def test_project_creation_and_one_time_api_key(async_client: AsyncClient):
         assert api_key_hash.startswith("$2b$") or api_key_hash.startswith("$2a$")
         assert "SecretPassword99!" not in encrypted_conn
 
-    # Verify project listing never leaks API key or hash
-    list_res = await async_client.get("/api/v1/projects")
+    # Verify project listing never leaks API key or hash (requires authenticated actor)
+    list_res = await async_client.get(
+        "/api/v1/projects",
+        headers={"X-API-Key": raw_api_key}
+    )
     assert list_res.status_code == 200
-    projects_list = list_res.json()
+    list_data = list_res.json()
+    projects_list = list_data["items"] if isinstance(list_data, dict) and "items" in list_data else list_data
     assert any(p["id"] == project_id for p in projects_list)
     for p in projects_list:
         assert "api_key" not in p

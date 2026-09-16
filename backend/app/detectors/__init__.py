@@ -53,6 +53,16 @@ from app.detectors.sequential_scan import (
     detect_sequential_scans,
 )
 
+from app.detectors.lock_risk import (
+    DeadlockRiskEvidence,
+    LockWaitInfo,
+    detect_and_persist_deadlock_risks,
+    detect_deadlock_risk_from_history,
+    extract_tables_from_sql,
+    is_mutation_query,
+    query_live_lock_waits,
+)
+
 __all__ = [
     "detect_n_plus_one_patterns",
     "detect_and_persist_n_plus_one",
@@ -94,6 +104,13 @@ __all__ = [
     "inspect_query_fetch",
     "DEFAULT_COLUMN_COUNT_THRESHOLD",
     "DEFAULT_EXCESSIVE_ROWS_THRESHOLD",
+    "detect_deadlock_risk_from_history",
+    "detect_and_persist_deadlock_risks",
+    "query_live_lock_waits",
+    "extract_tables_from_sql",
+    "is_mutation_query",
+    "DeadlockRiskEvidence",
+    "LockWaitInfo",
 ]
 
 

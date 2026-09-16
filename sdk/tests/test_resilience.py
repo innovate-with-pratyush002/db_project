@@ -1,16 +1,19 @@
 """Tests for SDK resilience and zero-crash guarantee when backend is offline."""
 
+import pytest
+
 from db_analyzer_sdk import init_analyzer
+from db_analyzer_sdk._internal_config import BACKEND_URL_OVERRIDE_ENV
 
 
-def test_backend_offline_never_crashes_application():
+def test_backend_offline_never_crashes_application(monkeypatch, project_dir):
     """Verify application code executes safely without exceptions even when backend is down."""
-    # Point SDK to an unreachable local port
+    # Point SDK to an unreachable local port via internal override environment variable
     dead_backend_url = "http://127.0.0.1:59999/api/v1"
+    monkeypatch.setenv(BACKEND_URL_OVERRIDE_ENV, dead_backend_url)
 
     client = init_analyzer(
-        api_key="dba_test_key",
-        backend_url=dead_backend_url,
+        project_dir=project_dir,
         enabled=True,
         auto_instrument_sqlalchemy=False,
     )

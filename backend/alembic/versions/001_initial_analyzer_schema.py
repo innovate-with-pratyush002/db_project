@@ -17,6 +17,18 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # 0. users table
+    op.create_table(
+        "users",
+        sa.Column("id", sa.String(length=36), nullable=False),
+        sa.Column("email", sa.String(length=255), nullable=False),
+        sa.Column("hashed_password", sa.String(length=255), nullable=False),
+        sa.Column("is_active", sa.Boolean(), server_default=sa.text("true"), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_users_email", "users", ["email"], unique=True)
+
     # 1. projects table
     op.create_table(
         "projects",
@@ -42,6 +54,7 @@ def upgrade() -> None:
         sa.Column("status", sa.String(length=20), server_default="PENDING", nullable=False),
         sa.Column("total_queries_analyzed", sa.Integer(), server_default="0", nullable=False),
         sa.Column("health_score", sa.Float(), nullable=True),
+        sa.Column("report_url", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -139,3 +152,4 @@ def downgrade() -> None:
     op.drop_table("queries")
     op.drop_table("analysis_runs")
     op.drop_table("projects")
+    op.drop_table("users")

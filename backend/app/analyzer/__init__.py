@@ -30,6 +30,25 @@ from app.analyzer.query_analyzer import (
     normalize_query,
 )
 
+from app.analyzer.scalability import (
+    DEFAULT_LARGE_TABLE_THRESHOLD,
+    DEFAULT_SMALL_TABLE_THRESHOLD,
+    MeasuredPerformance,
+    ProjectedScalabilityRisk,
+    ScalabilityAnalysisResult,
+    ScalabilityRiskLevel,
+    compute_asymptotic_projections,
+    evaluate_scalability,
+)
+from app.analyzer.transaction_analyzer import (
+    DEFAULT_DURATION_THRESHOLD_SECONDS,
+    DEFAULT_QUERY_COUNT_THRESHOLD,
+    TransactionSummary,
+    analyze_and_persist_transactions,
+    analyze_transactions,
+    calculate_long_transaction_severity,
+)
+
 __all__ = [
     "init_analyzer",
     "instrument_engine",
@@ -54,6 +73,20 @@ __all__ = [
     "JoinNodeInfo",
     "OperationInfo",
     "BufferStats",
+    "analyze_transactions",
+    "analyze_and_persist_transactions",
+    "calculate_long_transaction_severity",
+    "TransactionSummary",
+    "DEFAULT_DURATION_THRESHOLD_SECONDS",
+    "DEFAULT_QUERY_COUNT_THRESHOLD",
+    "evaluate_scalability",
+    "ScalabilityRiskLevel",
+    "MeasuredPerformance",
+    "ProjectedScalabilityRisk",
+    "ScalabilityAnalysisResult",
+    "compute_asymptotic_projections",
+    "DEFAULT_SMALL_TABLE_THRESHOLD",
+    "DEFAULT_LARGE_TABLE_THRESHOLD",
 ]
 
 

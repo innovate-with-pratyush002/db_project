@@ -56,9 +56,9 @@ app = FastAPI(
         "remediation engine for Python + PostgreSQL applications."
     ),
     version=settings.VERSION,
-    docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
-    redoc_url="/redoc" if settings.ENVIRONMENT != "production" else None,
-    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json" if settings.ENVIRONMENT != "production" else None,
+    docs_url="/docs" if settings.ENVIRONMENT.lower() not in ("production", "prod") else None,
+    redoc_url="/redoc" if settings.ENVIRONMENT.lower() not in ("production", "prod") else None,
+    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json" if settings.ENVIRONMENT.lower() not in ("production", "prod") else None,
     lifespan=lifespan,
 )
 
@@ -117,8 +117,15 @@ async def request_context_and_security_headers_middleware(
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
 
-    # Enforce HSTS strictly in production
+    # Enforce HTTPS strictly in production (respecting reverse proxy X-Forwarded-Proto)
     if settings.ENVIRONMENT.lower() in ("production", "prod"):
+        forwarded_proto = request.headers.get("x-forwarded-proto", "").lower()
+        if (request.url.scheme == "http" and forwarded_proto != "https") or forwarded_proto == "http":
+            secure_url = request.url.replace(scheme="https")
+            return Response(
+                status_code=status.HTTP_301_MOVED_PERMANENTLY,
+                headers={"Location": str(secure_url)},
+            )
         response.headers["Strict-Transport-Security"] = (
             "max-age=31536000; includeSubDomains; preload"
         )

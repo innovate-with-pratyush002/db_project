@@ -1,9 +1,4 @@
-"""FastAPI Security & Authentication Dependencies.
-
-Provides dependency injection functions for:
-1. get_current_user: Authenticates dashboard users via JWT Bearer tokens.
-2. get_current_project: Authenticates CLI/SDK queries via X-API-Key header.
-"""
+from __future__ import annotations
 
 import logging
 from fastapi import Depends, HTTPException, Security, status
@@ -14,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import decode_access_token, verify_api_key
-from app.database.models import Project, User
+from app.database.models import AnalysisRun, Finding, Project, User
 from app.database.session import get_db
 
 logger = logging.getLogger("app.api.deps")
@@ -123,3 +118,154 @@ async def get_current_project(
         )
 
     return matched_project
+
+
+# ==============================================================================
+# 3. Unified Authentication & IDOR Protection
+# ==============================================================================
+class CurrentActor:
+    """Represents the authenticated caller: dashboard user (JWT) or SDK/CLI (API Key)."""
+
+    def __init__(self, user: User | None = None, project: Project | None = None) -> None:
+        self.user = user
+        self.project = project
+
+    @property
+    def is_user(self) -> bool:
+        return self.user is not None
+
+    @property
+    def is_api_key(self) -> bool:
+        return self.project is not None
+
+
+async def get_authenticated_actor(
+    token: str | None = Depends(oauth2_scheme),
+    api_key: str | None = Security(api_key_header),
+    db: AsyncSession = Depends(get_db),
+) -> CurrentActor:
+    """Authenticate request using either JWT bearer token or X-API-Key header.
+
+    Raises 401 Unauthorized if neither credential is provided or valid.
+    """
+    user: User | None = None
+    if token:
+        try:
+            payload = decode_access_token(token)
+            user_id = payload.get("sub")
+            if user_id:
+                result = await db.execute(select(User).where(User.id == user_id))
+                u = result.scalar_one_or_none()
+                if u and u.is_active:
+                    user = u
+        except Exception:
+            pass
+
+    if user:
+        return CurrentActor(user=user)
+
+    if api_key:
+        try:
+            project = await get_current_project(api_key=api_key, db=db)
+            return CurrentActor(project=project)
+        except HTTPException:
+            raise
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required via Bearer JWT token or X-API-Key header",
+        headers={"WWW-Authenticate": "Bearer, ApiKey"},
+    )
+
+
+async def verify_project_access(
+    project_id: str,
+    actor: CurrentActor = Depends(get_authenticated_actor),
+    db: AsyncSession = Depends(get_db),
+) -> Project:
+    """Verify that caller has permission to access project_id to prevent IDOR attacks.
+
+    - API Key: Must match target project_id (O(1) tenant boundary).
+    - JWT User: Must own the target project.
+    """
+    result = await db.execute(select(Project).where(Project.id == project_id))
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
+    # If authenticated via project API key, ensure it targets its own project
+    if actor.is_api_key and actor.project:
+        if actor.project.id != project_id:
+            logger.warning(
+                "IDOR attempt blocked: API key for project %s tried to access project %s",
+                actor.project.id,
+                project_id,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access forbidden: API key does not have permission to access this project",
+            )
+
+    # If authenticated via user, ensure project belongs to user
+    if actor.is_user and actor.user:
+        if project.owner_id and project.owner_id != actor.user.id and project.owner_id != "default_user":
+            logger.warning(
+                "IDOR attempt blocked: User %s tried to access project %s owned by %s",
+                actor.user.id,
+                project_id,
+                project.owner_id,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access forbidden: You do not own this project",
+            )
+
+    return project
+
+
+async def verify_run_access(
+    run_id: str,
+    actor: CurrentActor = Depends(get_authenticated_actor),
+    db: AsyncSession = Depends(get_db),
+) -> tuple[AnalysisRun, Project]:
+    """Verify that caller has permission to access analysis_run_id (prevents IDOR across runs)."""
+    from app.database.models import AnalysisRun
+
+    result = await db.execute(select(AnalysisRun).where(AnalysisRun.id == run_id))
+    run = result.scalar_one_or_none()
+    if not run:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis run not found",
+        )
+
+    project = await verify_project_access(project_id=run.project_id, actor=actor, db=db)
+    return run, project
+
+
+async def verify_finding_access(
+    finding_id: str,
+    actor: CurrentActor = Depends(get_authenticated_actor),
+    db: AsyncSession = Depends(get_db),
+) -> tuple[Finding, AnalysisRun, Project]:
+    """Verify that caller has permission to access finding_id (prevents IDOR across findings)."""
+    from app.database.models import AnalysisRun, Finding
+
+    stmt = (
+        select(Finding, AnalysisRun)
+        .join(AnalysisRun, Finding.analysis_run_id == AnalysisRun.id)
+        .where(Finding.id == finding_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Finding not found",
+        )
+
+    finding, run = row
+    project = await verify_project_access(project_id=run.project_id, actor=actor, db=db)
+    return finding, run, project

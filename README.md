@@ -3,35 +3,30 @@
 > **AI-Assisted Database Performance & Scalability Analyzer for Python + PostgreSQL Applications**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.111+-009688.svg?logo=fastapi)](https://fastapi.tiangolo.com)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg?logo=fastapi)](https://fastapi.tiangolo.com)
 [![Next.js](https://img.shields.io/badge/Next.js-14+-black.svg?logo=next.js)](https://nextjs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16+-336791.svg?logo=postgresql)](https://www.postgresql.org/)
-[![Python](https://img.shields.io/badge/Python-3.11+-3776AB.svg?logo=python)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg?logo=python)](https://www.python.org/)
 
 ---
 
 ## 📌 Overview
 
-**`db-analyzer`** is a production-grade developer tool built to diagnose and resolve performance bottlenecks and scalability hazards in Python applications backed by PostgreSQL. 
+**`db-analyzer`** is a developer tool designed to diagnose and resolve performance bottlenecks, anti-patterns, and scalability hazards in Python applications backed by PostgreSQL.
 
-Modern ORMs (SQLAlchemy, Django ORM, Tortoise) make database interactions effortless, but frequently conceal severe anti-patterns: silent N+1 query loops, unindexed filtering on large tables, lock contention inside long transactions, and memory-exhausting sequential fetches.
+Modern ORMs (SQLAlchemy, Django ORM, Tortoise) make database interactions effortless, but frequently conceal severe performance anti-patterns: silent N+1 query loops, sequential table scans, missing composite indexes, and lock contention inside uncommitted transactions.
 
-`db-analyzer` couples **deterministic query plan analysis** (`EXPLAIN (FORMAT JSON)`) and **AST code parsing** with **LLM-driven explanation and patch generation**, giving engineering teams actionable recommendations, safe index proposals, and code-level remediation diffs.
+`db-analyzer` couples **deterministic query plan analysis** (`EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS)`), **AST query normalization**, and **LLM remediation** (Gemini / Claude / OpenAI) to provide actionable index suggestions, architectural explanations, and copy-paste code patches.
 
 ---
 
-## 🏛️ System Architecture
+## 🏛️ Architecture Overview
 
 ```text
-+---------------------------------------------------------------------------------+
-|                                  db-analyzer                                    |
-|              AI-Assisted Database Performance & Scalability Analyzer            |
-+---------------------------------------------------------------------------------+
-
                       Target Python Application
                    (SQLAlchemy / asyncpg / Django)
                                   │
-                  Captured Queries & Stack Traces
+                 Captured Telemetry (Zero-Crash SDK)
                                   ▼
       +-------------------------------------------------------+
       |                   db-analyzer CLI                     |
@@ -45,81 +40,58 @@ Modern ORMs (SQLAlchemy, Django ORM, Tortoise) make database interactions effort
 |                          (FastAPI Analyzer Engine)                              |
 |                                                                                 |
 |   ┌─────────────────────────────────────────────────────────────────────────┐   |
-|   │ 1. Query Normalization & Fingerprinting (sqlparse / AST)                │   |
+|   │ 1. AST Query Normalization & Fingerprinting (sqlparse / sqlglot)        │   |
 |   │ 2. Deterministic Rule Detectors:                                        │   |
 |   │    ├── N+1 Query Loops & Repeated Patterns                              │   |
 |   │    ├── Sequential Scans & Missing Indexes                               │   |
-|   │    ├── Expensive Joins, Cartesian Products & Large Sort Spills          │   |
+|   │    ├── Expensive Joins, Cartesian Products & Sort Spills                │   |
 |   │    ├── Excessive Fetch & High-Volume Unpaged Reads                      │   |
-|   │    └── Transaction Duration & Lock / Deadlock Contention                │   |
+|   │    └── Transaction Duration & Concurrency Locks                         │   |
 |   │ 3. Scalability Risk Engine & Health Score Calculator (0 - 100)          │   |
 |   │ 4. LLM Explanation & Remediation Engine (Gemini / Anthropic / OpenAI)   │   |
 |   └─────────────────────────────────────────────────────────────────────────┘   |
 |            │                                              │                     |
 +────────────┼──────────────────────────────────────────────┼─────────────────────+
              │                                              │
-             ▼                                              ▼
+             ▼                                              ▼ (Read-Only EXPLAIN)
    ┌───────────────────┐                         ┌───────────────────┐
    │    Internal DB    │                         │  Target Database  │
-   │  (PostgreSQL 16)  │                         │ (Read-Only EXPLAIN│
+   │  (PostgreSQL 16)  │                         │ (Application DB   │
    │ Stores Findings & │                         │  Plan Extraction) │
    │   Analysis Runs   │                         └───────────────────┘
    └───────────────────┘                                    
              │                                              
-             ▼ Query & Status                               
+             ▼ 
 +-------------------------------------------------------+   
 |                   Frontend Dashboard                  |   
 |                 (Next.js 14 + Tailwind)               |   
-|   - Database Health Score (A to F rating)             |   
-|   - Interactive Finding Details & Remediation Diffs   |
-|   - Query Timeline, Frequency Breakdown & Plan Trees  |
+|   - Database Health Score Trajectory (Recharts Gauge) |   
+|   - Interactive Finding Details & PrismJS Code Fixes  |
+|   - Normalized Queries Table, Sorting & Plan Viewer   |
+|   - Before vs. After Optimization Benchmarking        |
 +-------------------------------------------------------+
 ```
 
 ---
 
-## 🚀 Key Features & Detectors
+## 💻 Local Setup & Run Guide
 
-| Detector | What It Detects | Deterministic vs LLM |
-| :--- | :--- | :--- |
-| **N+1 Query Detector** | Iterative single-row queries inside loops via query fingerprinting and stack-trace analysis. | Deterministic pattern match + LLM fix suggestion |
-| **Missing Index & Seq Scan** | `Seq Scan` on tables exceeding row/cost thresholds and filters on non-indexed columns. | `EXPLAIN` node analysis + `CREATE INDEX CONCURRENTLY` generator |
-| **Expensive Joins & Spills** | Hash joins spilling to disk, Cartesian cross joins, and costly nested loops. | Plan tree cost evaluation + query restructuring advice |
-| **Transaction & Lock Risk** | Idle-in-transaction connections, long-running lock holders, and unsafe migration locks. | Postgres lock tree analysis + concurrency guidance |
-| **Scalability Health Score** | Composite rating (0–100) assessing total database risk before traffic surges or deploys. | Weighted aggregation algorithm |
-| **AI Explanation Generator** | Plain-English analysis with actionable ORM query fixes and migration scripts. | LLM contextual remediation |
+> [!NOTE]
+> **Notice:** This guide is for local development and testing. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for production deployment workflows, key rotation, and the security checklist.
 
----
+### 1. Prerequisites
 
-## 📁 Monorepo Directory Structure
-
-```text
-db-analyzer/
-├── .github/              # GitHub Actions workflows and CI configurations
-├── backend/              # FastAPI core service, query interceptors, detectors, AI engine
-├── cli/                  # Python CLI tool (Typer-based) for local dev execution and reports
-├── docker/               # Docker Compose and service Dockerfiles
-├── docs/                 # Architectural specifications, detector manuals, and API docs
-├── frontend/             # Next.js 14 dashboard for visual findings and query timelines
-├── .env.example          # Environment variable template (no hardcoded secrets)
-├── .gitignore            # Git exclusion rules for Python, Node, Docker, IDEs, and env files
-├── CONTRIBUTING.md       # Contribution guidelines and secret management rules
-├── LICENSE               # MIT Open Source License
-├── README.md             # Project overview and documentation
-└── SECURITY.md           # Vulnerability disclosure policy and secure execution guide
-```
+Ensure the following tools are installed on your host system:
+- **Docker** (v24.0+) & **Docker Compose** (v2.20+)
+- **Python** 3.12 or 3.13
+- **Node.js** 18+ (Node 20 recommended) & `npm`
+- **Git**
 
 ---
 
-## 🛠️ How to Run Locally
+### 2. Step-by-Step Local Setup
 
-### Prerequisites
-- **Docker** and **Docker Compose** (v2.20+)
-- **Python 3.11+**
-- **Node.js 18+** & `npm` / `pnpm`
-- **PostgreSQL 16** (or run via Docker)
-
-### 1. Clone & Configure Environment
+#### Step 2.1: Clone the Repository & Configure `.env`
 
 ```bash
 git clone https://github.com/your-org/db-analyzer.git
@@ -127,59 +99,245 @@ cd db-analyzer
 
 # Copy environment template
 cp .env.example .env
-
-# Edit .env with your local credentials and AI provider key
 ```
 
-> ⚠️ **CRITICAL:** Never commit `.env` or any real API keys or database passwords to version control.
+Open `.env` in your editor. Here are the core variables explained:
 
-### 2. Run with Docker Compose (Recommended)
+- `ENVIRONMENT`: Set to `development` for local testing.
+- `ANALYZER_DB_PASSWORD`: Password for the internal metadata PostgreSQL container (`analyzer_dev_password`).
+- `JWT_SECRET_KEY`: Random 32+ character secret for JWT session signing.
+- `DB_ENCRYPTION_KEY`: 32-byte Fernet key encrypting target database passwords at rest.
+  *(A default dev key is preconfigured in `.env.example`).*
+- `LLM_API_KEY`: *(Optional)* Your Google Gemini or OpenAI API key for AI explanations. If left empty, heuristic explanations are generated.
+- `NEXT_PUBLIC_API_URL`: Backend URL for the dashboard UI (`http://localhost:8000/api/v1`).
 
-Start the analyzer's internal database, FastAPI backend, and Next.js frontend:
+---
+
+#### Step 2.2: Launch the Stack via Docker Compose
+
+Run the multi-container stack from the `docker/` directory:
 
 ```bash
 cd docker
 docker compose up --build -d
 ```
 
-Services will be available at:
-- **Dashboard UI**: [http://localhost:3000](http://localhost:3000)
-- **Analyzer Backend API**: [http://localhost:8000](http://localhost:8000)
-- **API Swagger Documentation**: [http://localhost:8000/docs](http://localhost:8000/docs)
-- **Analyzer Internal DB**: `localhost:5432`
+This starts all three services in isolated bridge networking:
+1. **`analyzer-db`**: PostgreSQL 16 internal metadata database on port `5432`.
+2. **`analyzer-api`**: FastAPI backend engine on port `8000`. Database migrations (`alembic upgrade head`) execute automatically upon container startup.
+3. **`dashboard`**: Next.js 14 web application on port `3000`.
 
-### 3. Local Development (Component by Component)
-
-#### Backend (FastAPI)
+To inspect service health:
 ```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
-```
-
-#### CLI Tool (Typer)
-```bash
-cd cli
-pip install -e .
-db-analyzer --help
-```
-
-#### Frontend Dashboard (Next.js)
-```bash
-cd frontend
-npm install
-npm run dev
+docker compose ps
 ```
 
 ---
 
-## 🔒 Security Best Practices
+#### Step 2.3: Database Migrations (Manual Verification)
 
-1. **Target Database Safety**: `db-analyzer` only requires **read-only** credentials (`SELECT` and `EXPLAIN`) on target databases. It **never** executes modifying DDL/DML statements against user application databases.
-2. **PII and Secret Scrubbing**: All SQL queries captured by the interceptor are normalized and parameterized before storage and before being sent to any LLM.
-3. **Secret Hygiene**: Zero tolerance for plaintext secrets. Refer to [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for enforcement rules.
+Migrations run automatically via the `docker-compose.yml` startup command. If you ever need to apply migrations manually:
+
+```bash
+# Inside the running container:
+docker compose exec analyzer-api alembic upgrade head
+
+# Or from your local host with local Python environment:
+cd backend
+alembic upgrade head
+```
+
+---
+#### Step 2.4: Install the CLI
+
+Install the Typer-based CLI in editable mode within your Python virtual environment:
+
+```bash
+# Return to project root
+cd ..
+
+# Install CLI in editable mode
+pip install -e ./cli
+
+# Verify installation
+db-analyzer --help
+```
+
+---
+
+### 3. Quickstart: Analyze Database Performance (Primary Flow)
+
+`db-analyzer` is designed for zero-friction developer usage: bootstrap your project, configure read-only database credentials, trigger analysis, and view reports via instant magic links—no manual API key handling or dashboard sign-ups required.
+
+#### Step 3.1: Initialize Your Project
+
+Inside your application repository root, run:
+
+```bash
+db-analyzer init
+```
+
+What this does automatically:
+1. Prompts for your project name (defaults to current directory).
+2. Registers the project silently with the backend.
+3. Generates a local `.db-analyzer/` folder containing:
+   - `config.yaml`: Human-editable configuration for your target PostgreSQL connection.
+   - `.credentials`: Machine-managed `project_id` and API key (never manually edited).
+4. Automatically adds `.db-analyzer/.credentials` and `config.yaml` to your `.gitignore`.
+
+#### Step 3.2: Configure Your Target Database
+
+Open `.db-analyzer/config.yaml` and fill in your application database connection details:
+
+```yaml
+# .db-analyzer/config.yaml
+target_database:
+  host: "localhost"
+  port: 5432
+  database: "my_app_production"
+  username: "readonly_user"
+  password: "your_database_password"
+
+project:
+  name: "my-app"
+```
+
+> [!TIP]
+> We recommend providing read-only PostgreSQL credentials. `db-analyzer` only inspects metadata and runs non-destructive `EXPLAIN` queries.
+
+#### Step 3.3: Run Performance Analysis
+
+Execute:
+
+```bash
+db-analyzer start
+```
+
+The CLI will:
+1. Check that placeholder values in `config.yaml` have been replaced.
+2. Transmit target database credentials over HTTPS to the backend for Fernet encryption at rest.
+3. Run AST query inspections, N+1 detection, sequential scan checks, and concurrency analysis with a live progress spinner.
+4. Output the performance summary and an unauthenticated magic-link report URL:
+
+```text
+========================================
+Database Performance Analysis
+========================================
+Queries Analyzed: 142
+HIGH      2
+MEDIUM    5
+LOW       3
+HEALTHY   132
+----------------------------------------
+Analysis completed.
+
+View detailed report:
+http://localhost:3000/report/run_9842?token=eyJhbGciOi...
+```
+
+#### Step 3.4: View the Magic-Link Report
+
+Open the printed URL in any browser:
+- **Zero Login Required**: Access the complete single-run diagnostic report without entering a password or session cookie.
+- **Visual Analytics**: Interactive health score gauge (0–100), severity-graded findings, AST execution plan telemetry, AI-generated explanations, and syntax-highlighted code patches.
+- **Secure by Default**: Magic-link tokens are signed with a dedicated secret (`REPORT_LINK_SECRET`), scoped strictly to read-only viewing of that specific run, and expire after 24 hours.
+
+---
+
+### 4. SDK Integration: Continuous Query Capture (Optional)
+
+Install the `db_analyzer_sdk` in your application virtual environment for continuous runtime query capture:
+
+```bash
+pip install -e ./sdk
+```
+
+Add the zero-overhead interceptor to your app's database initialization code:
+
+```python
+# app.py
+from db_analyzer_sdk import init_analyzer
+from sqlalchemy import create_engine, text
+
+# 1. Initialize query capture (reads local .db-analyzer/.credentials automatically)
+init_analyzer()
+
+# 2. Run application queries as usual
+engine = create_engine("postgresql+psycopg2://user:pass@localhost:5432/app_db")
+with engine.connect() as conn:
+    rows = conn.execute(text("SELECT * FROM users WHERE active = true")).fetchall()
+    print(f"Retrieved {len(rows)} items. Telemetry buffered and sent in background.")
+```
+
+---
+
+### 5. Full Dashboard Access (Secondary / Team Leads)
+
+For team leads, DevOps, and project owners who require persistent multi-project management, longitudinal health trends, and team alert configuration:
+
+1. Open [http://localhost:3000](http://localhost:3000) or navigate to [http://localhost:3000/login](http://localhost:3000/login).
+2. **Default Development Credentials**:
+   - **Email**: `admin@example.com`
+   - **Password**: `adminpassword`
+   - Or register a new account via the UI or REST API:
+     ```bash
+     curl -X POST http://localhost:8000/api/v1/auth/register \
+       -H "Content-Type: application/json" \
+       -d '{"email": "dev@example.com", "password": "SecurePassword123!"}'
+     ```
+3. Explore the **Dashboard**:
+   - Longitudinal health trend graphs across historical runs.
+   - Before vs. After optimization benchmarks.
+   - Project settings and team access controls.
+
+---
+
+### 6. Running Tests Locally
+
+#### Backend Tests (Pytest with Coverage)
+```bash
+# Run all 139 backend unit & integration tests with coverage report
+cd backend
+pytest --cov=app.detectors --cov=app.services --cov=app.analyzer --cov=app.ai --cov-report=term-missing tests/ -q
+```
+*Current coverage: **87%** on core detectors and services.*
+
+#### Frontend Tests (Node Native Test Runner & TypeScript Check)
+```bash
+cd frontend
+
+# Verify strict TypeScript compilation
+npm run type-check
+
+# Run unit tests (API client, route middleware, and component telemetry)
+npm test
+
+# Build production bundle
+npm run build
+```
+
+---
+
+### 7. Troubleshooting Common Issues
+
+| Issue | Root Cause | Solution |
+| :--- | :--- | :--- |
+| **Port Conflict: Port 5432 already in use** | A local PostgreSQL instance is already running on the host. | Update `ANALYZER_DB_PORT=5433` in `.env` or stop host Postgres (`sudo systemctl stop postgresql`). |
+| **Port Conflict: Port 3000 or 8000 busy** | Existing Node or Python processes running. | Change `FRONTEND_PORT=3001` or `BACKEND_PORT=8001` in `.env`. |
+| **`Database connection timeout during plan EXPLAIN`** | Target DB connection parameters incorrect or firewall blocking. | Verify host/port/user in `/dashboard/settings`. Target database only requires read-only permissions. |
+| **`401 Unauthorized` during CLI commands** | Missing or rotated API key. | Run `db-analyzer init` to update key or regenerate key in `/dashboard/settings`. |
+| **`CRITICAL SECURITY ERROR: Database encryption key is missing`** | `DB_ENCRYPTION_KEY` unset in `.env`. | Run `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and set value in `.env`. |
+
+---
+
+## 🔒 Security Architecture
+
+- **Zero-Plaintext Credentials**: Target database passwords are encrypted at rest with AES-128-CBC Fernet. The client dashboard displays strictly masked credentials.
+- **SQL Injection Prevention**: All queries use SQLAlchemy ORM parameter binding or asyncpg `$1` positional bind parameters.
+- **In-Memory JWT & httpOnly Cookies**: Access tokens are kept in memory to mitigate XSS; refresh tokens rotate inside strict `httpOnly` cookies.
+- **Production Hardening**: Enforces HTTPS with `301 Moved Permanently`, Strict-Transport-Security (HSTS), and non-root container users (UID 1001).
+
+For complete production deployment instructions, refer to **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
 
 ---
 

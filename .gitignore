@@ -11,6 +11,9 @@
 *.cert
 *.crt
 secrets/
+.db-analyzer/.credentials
+.db-analyzer/config.yaml
+.db-analyzer/
 
 # ==========================================
 # Python
@@ -77,7 +80,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 # Next.js telemetry / bundle analysis
-.vercel
+.vercel8
 .turbo/
 next-env.d.ts
 

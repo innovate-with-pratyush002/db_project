@@ -20,11 +20,8 @@ pip install db-analyzer-sdk
 ```python
 from db_analyzer_sdk import init_analyzer
 
-# Call once at application startup
-init_analyzer(
-    api_key="dba_<project_id>_<secret>",
-    backend_url="http://localhost:8000/api/v1",
-)
+# Call once at application startup (auto-discovers configuration in current directory)
+init_analyzer()
 ```
 
 SQLAlchemy engines are automatically intercepted by default.
@@ -34,7 +31,7 @@ SQLAlchemy engines are automatically intercepted by default.
 import asyncpg
 from db_analyzer_sdk import init_analyzer, instrument_asyncpg
 
-init_analyzer(api_key="dba_...", backend_url="http://localhost:8000/api/v1")
+init_analyzer()
 
 pool = await asyncpg.create_pool(...)
 pool = instrument_asyncpg(pool)

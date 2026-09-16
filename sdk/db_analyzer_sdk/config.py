@@ -4,6 +4,9 @@ import os
 from dataclasses import dataclass, field
 
 
+from db_analyzer_sdk._internal_config import get_backend_url
+
+
 @dataclass
 class SDKConfig:
     """Configuration for db-analyzer Python query capture SDK."""
@@ -12,7 +15,7 @@ class SDKConfig:
         default_factory=lambda: os.getenv("DB_ANALYZER_API_KEY", "")
     )
     backend_url: str = field(
-        default_factory=lambda: os.getenv("DB_ANALYZER_BACKEND_URL", "http://localhost:8000/api/v1")
+        default_factory=get_backend_url
     )
     enabled: bool = True
     batch_size: int = 50

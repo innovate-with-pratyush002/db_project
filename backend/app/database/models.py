@@ -127,6 +127,7 @@ class AnalysisRun(Base):
     )
     total_queries_analyzed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     health_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    report_url: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Relationships
     project: Mapped["Project"] = relationship("Project", back_populates="analysis_runs")

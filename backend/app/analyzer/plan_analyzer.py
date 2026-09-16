@@ -419,10 +419,10 @@ async def explain_query_connection(
     else:
         explain_sql = f"EXPLAIN (FORMAT JSON) {clean_sql}"
 
-    timeout_ms = int(max(0.1, timeout_seconds) * 1000)
+    safe_timeout_ms = int(max(100, min(60000, int(float(timeout_seconds) * 1000))))
 
     # Set connection-level statement_timeout and read-only mode
-    await conn.execute(f"SET statement_timeout = {timeout_ms};")
+    await conn.execute(f"SET statement_timeout = {safe_timeout_ms};")
     if enforce_read_only:
         await conn.execute("SET default_transaction_read_only = on;")
 

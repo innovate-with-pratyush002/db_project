@@ -52,7 +52,7 @@ def generate_api_key(prefix: str = "dba_") -> tuple[str, str]:
 def hash_api_key(api_key: str) -> str:
     """Hash an API key using bcrypt with salt."""
     salt = bcrypt.gensalt(rounds=12)
-    hashed_bytes = bcrypt.hashpw(api_key.encode("utf-8"), salt)
+    hashed_bytes = bcrypt.hashpw(api_key.encode("utf-8")[:72], salt)
     return hashed_bytes.decode("utf-8")
 
 
@@ -60,7 +60,7 @@ def verify_api_key(plain_api_key: str, hashed_api_key: str) -> bool:
     """Verify a plain API key against its bcrypt hash in constant time."""
     try:
         return bcrypt.checkpw(
-            plain_api_key.encode("utf-8"),
+            plain_api_key.encode("utf-8")[:72],
             hashed_api_key.encode("utf-8")
         )
     except Exception:
@@ -234,4 +234,63 @@ def decrypt_json(cipher_text: str, key: str | None = None) -> Any:
         return None
     json_str = decrypt_string(cipher_text, key=key)
     return json.loads(json_str)
+
+
+# ==============================================================================
+# 5. Magic-Link Report Token Helpers (View-Only Reports)
+# ==============================================================================
+def generate_report_token(
+    project_id: str,
+    analysis_run_id: str,
+    expires_in_hours: int = 24,
+) -> str:
+    """Generate a signed JWT magic-link token for view-only report access.
+
+    Uses dedicated REPORT_LINK_SECRET so report-link tokens and full-login tokens
+    can never be confused or reused for each other's purpose.
+    """
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(hours=expires_in_hours)
+
+    to_encode: dict[str, Any] = {
+        "project_id": str(project_id),
+        "run_id": str(analysis_run_id),
+        "scope": "report_view_only",
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
+    }
+
+    secret = settings.REPORT_LINK_SECRET or "dev_fallback_report_link_secret_key"
+    return jwt.encode(to_encode, secret, algorithm=settings.JWT_ALGORITHM)
+
+
+def verify_report_token(token: str) -> dict[str, Any]:
+    """Validate a signed JWT magic-link report token.
+
+    Validates signature, expiry, and scope == 'report_view_only'.
+
+    Returns:
+        dict[str, Any] containing project_id, run_id, and scope.
+
+    Raises:
+        ValueError: If token signature is invalid, expired, or has wrong scope.
+    """
+    secret = settings.REPORT_LINK_SECRET or "dev_fallback_report_link_secret_key"
+    try:
+        payload = jwt.decode(
+            token,
+            secret,
+            algorithms=[settings.JWT_ALGORITHM],
+            options={"verify_exp": True},
+        )
+    except JWTError as exc:
+        raise ValueError(f"Invalid or expired report token: {exc}") from exc
+
+    if payload.get("scope") != "report_view_only":
+        raise ValueError("Invalid token scope: expected report_view_only")
+
+    if not payload.get("project_id") or not payload.get("run_id"):
+        raise ValueError("Malformed report token: missing project_id or run_id")
+
+    return payload
 

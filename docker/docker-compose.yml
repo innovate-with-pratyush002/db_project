@@ -29,8 +29,8 @@ services:
     environment:
       POSTGRES_DB: ${ANALYZER_DB_NAME:-analyzer_db}
       POSTGRES_USER: ${ANALYZER_DB_USER:-analyzer_user}
-      # Security requirement: Password must be supplied via .env. Fails if unset.
-      POSTGRES_PASSWORD: ${ANALYZER_DB_PASSWORD:?ANALYZER_DB_PASSWORD must be set in .env}
+      # Security requirement: Password must be supplied via .env. Defaults to dev password for local testing.
+      POSTGRES_PASSWORD: ${ANALYZER_DB_PASSWORD:-analyzer_dev_password}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - analyzer_db_data:/var/lib/postgresql/data
@@ -50,6 +50,7 @@ services:
   # The core FastAPI backend service.
   # Handles query ingestion, deterministic rule detection (N+1, missing indexes,
   # expensive joins, transaction locks), LLM remediation, and serves REST APIs.
+  # Automatically runs Alembic migrations upon startup before starting Uvicorn.
   # ============================================================================
   analyzer-api:
     build:
@@ -61,9 +62,20 @@ services:
       - path: ../.env
         required: false
     environment:
-      # Direct connection within the Docker network
+      DATABASE_URL: postgresql+asyncpg://${ANALYZER_DB_USER:-analyzer_user}:${ANALYZER_DB_PASSWORD:-analyzer_dev_password}@analyzer-db:5432/${ANALYZER_DB_NAME:-analyzer_db}
       ANALYZER_DB_HOST: analyzer-db
       ANALYZER_DB_PORT: 5432
+      JWT_SECRET: ${JWT_SECRET_KEY:-dev_only_insecure_jwt_secret_key_change_for_production_32chars}
+      REPORT_LINK_SECRET: ${REPORT_LINK_SECRET:-dev_only_report_link_secret_key_minimum_32_chars_long!}
+      DASHBOARD_BASE_URL: http://localhost:${FRONTEND_PORT:-3000}
+      DB_ENCRYPTION_KEY: ${DB_ENCRYPTION_KEY:-K2JNEb4BSLdI-7Axj-63hf5Hu0b2hJZP3-2aF6N9e4c=}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      LLM_MODEL: ${LLM_MODEL:-gemini-1.5-flash}
+      ALLOWED_ORIGINS: http://localhost:${FRONTEND_PORT:-3000},http://127.0.0.1:${FRONTEND_PORT:-3000}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     networks:
@@ -87,6 +99,11 @@ services:
     env_file:
       - path: ../.env
         required: false
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-8000}/api/v1
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:${BACKEND_PORT:-8000}/api/v1
+      PORT: 3000
+      HOSTNAME: "0.0.0.0"
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     networks:

@@ -12,14 +12,22 @@ sdk_path = str(Path(__file__).resolve().parents[3] / "sdk")
 if sdk_path not in sys.path:
     sys.path.insert(0, sdk_path)
 
-from db_analyzer_sdk import (
-    ParameterSanitizer,
-    SDKConfig,
-    TelemetryClient,
-    init_analyzer,
-    instrument_asyncpg,
-    instrument_engine,
-)
+try:
+    from db_analyzer_sdk import (
+        ParameterSanitizer,
+        SDKConfig,
+        TelemetryClient,
+        init_analyzer,
+        instrument_asyncpg,
+        instrument_engine,
+    )
+except ImportError:
+    ParameterSanitizer = None
+    SDKConfig = None
+    TelemetryClient = None
+    init_analyzer = None
+    instrument_asyncpg = None
+    instrument_engine = None
 
 __all__ = [
     "init_analyzer",

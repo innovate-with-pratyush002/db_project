@@ -7,11 +7,10 @@ from db_analyzer_sdk import init_analyzer, instrument_asyncpg
 
 
 @pytest.mark.asyncio
-async def test_asyncpg_connection_proxy_interception():
+async def test_asyncpg_connection_proxy_interception(project_dir):
     """Verify asyncpg Connection proxy captures queries and redacts sensitive args."""
     client = init_analyzer(
-        api_key="dba_test_key",
-        backend_url="http://localhost:8000/api/v1",
+        project_dir=project_dir,
         enabled=True,
         auto_instrument_sqlalchemy=False,
     )
@@ -46,11 +45,10 @@ async def test_asyncpg_connection_proxy_interception():
 
 
 @pytest.mark.asyncio
-async def test_asyncpg_pool_proxy_acquire():
+async def test_asyncpg_pool_proxy_acquire(project_dir):
     """Verify asyncpg Pool proxy wraps acquired connections seamlessly."""
     client = init_analyzer(
-        api_key="dba_test_key",
-        backend_url="http://localhost:8000/api/v1",
+        project_dir=project_dir,
         enabled=True,
         auto_instrument_sqlalchemy=False,
     )

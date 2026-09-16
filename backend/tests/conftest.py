@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 # Force testing environment before importing app or settings
 os.environ["ENVIRONMENT"] = "test"
 os.environ["JWT_SECRET"] = "test_super_secure_jwt_secret_key_minimum_32_characters_long"
+os.environ["REPORT_LINK_SECRET"] = "test_report_link_secret_key_minimum_32_characters_long!"
 os.environ["DB_ENCRYPTION_KEY"] = "K2JNEb4BSLdI-7Axj-63hf5Hu0b2hJZP3-2aF6N9e4c="
 os.environ["DATABASE_URL"] = "postgresql+asyncpg://test_user:test_pass@localhost:5432/test_db"
 os.environ["ALLOWED_ORIGINS"] = "http://localhost:3000,http://127.0.0.1:3000"

@@ -6,12 +6,11 @@ from sqlalchemy import create_engine, text
 from db_analyzer_sdk import init_analyzer, instrument_engine
 
 
-def test_sqlalchemy_query_interception_and_masking():
+def test_sqlalchemy_query_interception_and_masking(project_dir):
     """Verify SQLAlchemy engine queries are intercepted, timed, and sanitized."""
     # 1. Initialize SDK in test mode without network worker
     client = init_analyzer(
-        api_key="dba_test_key",
-        backend_url="http://localhost:8000/api/v1",
+        project_dir=project_dir,
         enabled=True,
         auto_instrument_sqlalchemy=False,
     )
