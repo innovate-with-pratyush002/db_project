@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import verify_project_access, verify_run_access
 from app.api.schemas.analysis import (
@@ -54,7 +54,20 @@ async def trigger_project_analysis(
     await db.commit()
     await db.refresh(run)
 
-    background_tasks.add_task(run_analysis_pipeline_background, analysis_run_id=run.id)
+    session_factory = getattr(request.app.state, "session_factory", None)
+    if not session_factory and hasattr(db, "bind") and db.bind:
+        session_factory = async_sessionmaker(
+            bind=db.bind,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autoflush=False,
+        )
+
+    background_tasks.add_task(
+        run_analysis_pipeline_background,
+        analysis_run_id=run.id,
+        session_factory=session_factory,
+    )
     logger.info("Enqueued analysis run %s for project %s in background", run.id, project.id)
 
     status_str = run.status.value if hasattr(run.status, "value") else str(run.status)

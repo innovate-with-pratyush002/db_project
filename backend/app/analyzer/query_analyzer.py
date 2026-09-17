@@ -342,7 +342,91 @@ class QueryAnalysisSummary:
 
 
 # ==============================================================================
-# 4. Async Service Function: Process & Persist Queries
+# 4. Async Service Function: Persist Captured Telemetry
+# ==============================================================================
+async def persist_query_telemetry(
+    db: AsyncSession,
+    project_id: str,
+    captured_queries: Sequence[QueryExecutionItem | dict[str, Any] | Any],
+    analysis_run_id: str | None = None,
+    dialect: str = "postgres",
+    collapse_in_lists: bool = True,
+    auto_commit: bool = True,
+) -> list[QueryExecution]:
+    """Persist a batch of captured queries into `queries` and `query_executions`.
+
+    Groups queries by their AST-normalized patterns, deduplicates against existing
+    records in the project's `queries` catalog (updating first_seen, last_seen, and
+    raw_example), and inserts a corresponding `QueryExecution` for each execution.
+
+    If `analysis_run_id` is None, executions are stored unassigned for pickup
+    by future analysis runs.
+    """
+    grouped = group_queries(
+        captured_queries,
+        dialect=dialect,
+        collapse_in_lists=collapse_in_lists,
+    )
+    if not grouped:
+        return []
+
+    persisted_executions: list[QueryExecution] = []
+
+    for pattern, group in grouped.items():
+        stmt = select(Query).where(
+            Query.project_id == project_id,
+            Query.normalized_pattern == pattern,
+        )
+        result = await db.execute(stmt)
+        query_record = result.scalars().first()
+
+        if query_record is None:
+            query_record = Query(
+                id=str(uuid.uuid4()),
+                project_id=project_id,
+                normalized_pattern=pattern,
+                raw_example=group.raw_example,
+                first_seen=group.first_seen,
+                last_seen=group.last_seen,
+            )
+            db.add(query_record)
+            await db.flush()  # Populate query_record.id
+        else:
+            current_first = to_utc_datetime(query_record.first_seen)
+            current_last = to_utc_datetime(query_record.last_seen)
+
+            if group.first_seen < current_first:
+                query_record.first_seen = group.first_seen
+            if group.last_seen > current_last:
+                query_record.last_seen = group.last_seen
+            if not query_record.raw_example:
+                query_record.raw_example = group.raw_example
+
+        for exec_item in group.executions:
+            execution_record = QueryExecution(
+                id=str(uuid.uuid4()),
+                query_id=query_record.id,
+                analysis_run_id=analysis_run_id,
+                execution_time_ms=exec_item.execution_time_ms,
+                timestamp=exec_item.timestamp,
+                call_location_file=exec_item.call_location_file,
+                call_location_line=exec_item.call_location_line,
+                transaction_id=exec_item.transaction_id,
+            )
+            db.add(execution_record)
+            persisted_executions.append(execution_record)
+
+    if auto_commit:
+        await db.commit()
+
+    return persisted_executions
+
+
+persist_queries = persist_query_telemetry
+
+
+# ==============================================================================
+# 5. Async Service Function: Process & Persist Queries for Analysis Run
 # ==============================================================================
 async def analyze_queries(
     db: AsyncSession,

@@ -292,28 +292,53 @@ For team leads, DevOps, and project owners who require persistent multi-project 
 
 ---
 
-### 6. Running Tests Locally
+### 6. Running Tests
 
-#### Backend Tests (Pytest with Coverage)
+The test suites are organized by domain to ensure isolated dependency boundaries:
+
+#### 1. Backend Unit & Integration Tests (Inside Container or Locally)
+Runs all 158 core backend tests (detectors, AST analyzer, AI explanation, auth, database). No CLI or Typer dependencies are required:
 ```bash
-# Run all 139 backend unit & integration tests with coverage report
+# Inside running container:
+docker compose exec analyzer-api pytest tests/
+
+# Or locally from backend/ directory:
 cd backend
 pytest --cov=app.detectors --cov=app.services --cov=app.analyzer --cov=app.ai --cov-report=term-missing tests/ -q
 ```
-*Current coverage: **87%** on core detectors and services.*
 
-#### Frontend Tests (Node Native Test Runner & TypeScript Check)
+#### 2. CLI Unit Tests
+Runs CLI command parsing, configuration, and git-tracking tests with Typer:
+```bash
+cd cli
+pytest tests/
+```
+
+#### 3. SDK Tests
+Runs SQLAlchemy interception, asyncpg proxy, and telemetry resilience tests:
+```bash
+cd sdk
+pytest tests/
+```
+
+#### 4. Frontend Tests & Type Checking
 ```bash
 cd frontend
+npm run type-check  # Strict TypeScript compilation
+npm test            # Unit tests (API client, route middleware, and component telemetry)
+npm run build       # Standalone production build
+```
 
-# Verify strict TypeScript compilation
-npm run type-check
+#### 5. Cross-Layer End-to-End Integration Tests (`tests/e2e/`)
+Spans the full lifecycle (`db-analyzer init` -> git untracked status verification -> `db-analyzer start` -> backend execution -> magic-link report authorization & security boundaries):
 
-# Run unit tests (API client, route middleware, and component telemetry)
-npm test
+```bash
+# Option A: Run in an isolated container against the Compose stack
+docker compose --env-file .env -f docker/docker-compose.yml -f docker/docker-compose.test.yml run --rm test-e2e
 
-# Build production bundle
-npm run build
+# Option B: Run locally
+pip install -r tests/e2e/requirements.txt
+pytest tests/e2e/
 ```
 
 ---

@@ -183,8 +183,8 @@ class QueryExecution(Base):
     query_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("queries.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    analysis_run_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False, index=True
+    analysis_run_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=True, index=True
     )
     execution_time_ms: Mapped[float] = mapped_column(Float, nullable=False)
     timestamp: Mapped[datetime] = mapped_column(
@@ -196,7 +196,7 @@ class QueryExecution(Base):
 
     # Relationships
     query: Mapped["Query"] = relationship("Query", back_populates="executions")
-    analysis_run: Mapped["AnalysisRun"] = relationship("AnalysisRun", back_populates="query_executions")
+    analysis_run: Mapped["AnalysisRun | None"] = relationship("AnalysisRun", back_populates="query_executions")
 
 
 # ==============================================================================

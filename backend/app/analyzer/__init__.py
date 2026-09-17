@@ -28,6 +28,8 @@ from app.analyzer.query_analyzer import (
     analyze_queries_and_persist,
     group_queries,
     normalize_query,
+    persist_queries,
+    persist_query_telemetry,
 )
 
 from app.analyzer.scalability import (
@@ -60,6 +62,8 @@ __all__ = [
     "group_queries",
     "analyze_queries",
     "analyze_queries_and_persist",
+    "persist_queries",
+    "persist_query_telemetry",
     "QueryExecutionItem",
     "QueryGroupStats",
     "QueryPatternSummary",

@@ -205,6 +205,16 @@ db-analyzer-dashboard    docker-dashboard      Up (healthy)
 docker compose exec analyzer-api alembic upgrade head
 ```
 
+### Step 5: Run Verification & Integration Tests
+Verify the running deployment using the isolated test runners:
+```bash
+# 1. Backend test suite inside the analyzer-api container (158 tests, zero CLI/Typer dependencies)
+docker compose exec analyzer-api pytest tests/
+
+# 2. Cross-layer End-to-End integration test (CLI + API + Database + Report security)
+docker compose --env-file .env -f docker/docker-compose.yml -f docker/docker-compose.test.yml run --rm test-e2e
+```
+
 ---
 
 ## 7. Backup and Disaster Recovery

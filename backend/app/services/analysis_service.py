@@ -126,6 +126,26 @@ async def run_analysis_pipeline(
     await db.commit()
 
     try:
+        # 2.5 Link unassigned query executions captured for this project to this analysis run
+        unassigned_stmt = (
+            select(QueryExecution)
+            .join(Query, QueryExecution.query_id == Query.id)
+            .where(
+                Query.project_id == run.project_id,
+                QueryExecution.analysis_run_id.is_(None),
+            )
+        )
+        unassigned_executions = list((await db.execute(unassigned_stmt)).scalars().all())
+        for qe in unassigned_executions:
+            qe.analysis_run_id = analysis_run_id
+        if unassigned_executions:
+            await db.flush()
+            logger.info(
+                "Linked %d previously unassigned query executions to analysis run %s",
+                len(unassigned_executions),
+                analysis_run_id,
+            )
+
         # 3. Count executions analyzed in this run
         count_stmt = select(QueryExecution).where(QueryExecution.analysis_run_id == analysis_run_id)
         executions = (await db.execute(count_stmt)).scalars().all()

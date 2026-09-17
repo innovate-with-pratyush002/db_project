@@ -53,6 +53,11 @@ COPY --from=builder /opt/venv /opt/venv
 # Copy application source code with non-root ownership
 COPY --chown=appuser:appgroup . /app
 
+# Ensure /app and all subdirectories are owned by appuser with proper write permissions for tests and caches
+RUN mkdir -p /app/.pytest_cache /app/.test-artifacts && \
+    chown -R appuser:appgroup /app && \
+    chmod -R u+rwx /app
+
 # Switch to non-root execution
 USER appuser
 

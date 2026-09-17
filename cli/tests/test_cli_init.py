@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -234,3 +235,29 @@ def test_backend_error_does_not_reveal_secrets(tmp_path):
     assert "Error: Connection refused" in result.output
     assert "http://" not in result.output
     assert "https://" not in result.output
+
+
+def test_gitignore_untracked_with_real_git(tmp_path, mock_register):
+    """Verify that real git recognizes .credentials and config.yaml as untracked/ignored."""
+    project_dir = tmp_path / "git_repo_proj"
+    project_dir.mkdir()
+
+    result = runner.invoke(app, ["init", "--dir", str(project_dir), "--yes"])
+    assert result.exit_code == 0
+
+    # Initialize git repo in the project directory
+    subprocess.run(["git", "init"], cwd=str(project_dir), check=True, capture_output=True)
+    subprocess.run(["git", "add", "."], cwd=str(project_dir), check=True, capture_output=True)
+    git_status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=str(project_dir),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    # .credentials and config.yaml must NEVER appear in git status
+    assert ".credentials" not in git_status.stdout
+    assert "config.yaml" not in git_status.stdout
+    assert ".gitignore" in git_status.stdout
+

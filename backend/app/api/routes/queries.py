@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query as QueryParam, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.analyzer.query_analyzer import analyze_queries
+from app.analyzer.query_analyzer import analyze_queries, persist_query_telemetry
 from app.api.deps import get_current_project, verify_project_access
 from app.api.schemas.common import PaginatedResponse, PaginationParams
 from app.api.schemas.queries import (
@@ -140,6 +140,15 @@ async def ingest_queries(
         res = summary.to_dict()
         res["status"] = "analyzed"
         return res
+
+    if payload.queries:
+        await persist_query_telemetry(
+            db=db,
+            project_id=project.id,
+            captured_queries=payload.queries,
+            analysis_run_id=None,
+            auto_commit=True,
+        )
 
     return {
         "status": "accepted",

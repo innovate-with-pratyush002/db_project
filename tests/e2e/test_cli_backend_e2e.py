@@ -1,4 +1,4 @@
-"""End-to-End Test Suite for Steps 23-28 (SDK + CLI + Backend + Frontend Public Report).
+"""End-to-End Test Suite (SDK + CLI + Backend + Frontend Public Report).
 
 Verifies:
 1. `db-analyzer init` registers a project silently, creates `.db-analyzer/config.yaml`,
@@ -15,11 +15,19 @@ Verifies:
 import asyncio
 import json
 import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import uuid
 from pathlib import Path
 from unittest.mock import patch
+
+# Ensure project root, backend, cli, and sdk are on sys.path
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+for path_dir in ["", "backend", "cli", "sdk"]:
+    dir_path = str(PROJECT_ROOT / path_dir) if path_dir else str(PROJECT_ROOT)
+    if dir_path not in sys.path:
+        sys.path.insert(0, dir_path)
 
 import pytest
 from fastapi.testclient import TestClient
@@ -38,7 +46,7 @@ from app.database.models import (
 from app.main import app as fastapi_app
 from app.services.analysis_service import run_analysis_pipeline
 from db_analyzer_cli.main import app as cli_app
-from tests.conftest import test_db_sessionmaker
+from tests.e2e.conftest import test_db_sessionmaker
 
 runner = CliRunner()
 

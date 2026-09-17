@@ -1,0 +1,30 @@
+# ==============================================================================
+# db-analyzer Cross-Layer E2E Integration Test Compose Service
+# Runs the end-to-end integration test spanning CLI, Backend, and Security boundaries.
+#
+# Usage:
+#   docker compose --env-file .env -f docker/docker-compose.yml -f docker/docker-compose.test.yml run --rm test-e2e
+# ==============================================================================
+
+services:
+  test-e2e:
+    image: python:3.12-slim
+    container_name: db-analyzer-test-e2e
+    working_dir: /app
+    volumes:
+      - ..:/app
+    environment:
+      PYTHONPATH: /app:/app/backend:/app/cli:/app/sdk
+      DATABASE_URL: postgresql+asyncpg://${ANALYZER_DB_USER:-analyzer_user}:${ANALYZER_DB_PASSWORD:-analyzer_dev_password}@analyzer-db:5432/${ANALYZER_DB_NAME:-analyzer_db}
+      JWT_SECRET: ${JWT_SECRET:-test_jwt_secret_key_for_testing_purposes_only_32_chars}
+      REPORT_LINK_SECRET: ${REPORT_LINK_SECRET:-test_report_link_secret_key_32_characters_long_min}
+      DASHBOARD_BASE_URL: http://dashboard:3000
+    depends_on:
+      analyzer-db:
+        condition: service_healthy
+      analyzer-api:
+        condition: service_healthy
+    command: >
+      sh -c "apt-get update -qq && apt-get install -y -qq git > /dev/null && pip install --no-cache-dir -r tests/e2e/requirements.txt > /dev/null && pytest tests/e2e/"
+    networks:
+      - db_analyzer_net
