@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    Column,
     DateTime,
     Enum,
     Float,
@@ -19,6 +20,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Table,
     Text,
     func,
 )
@@ -106,6 +108,33 @@ class Project(Base):
 # ==============================================================================
 # 2. AnalysisRun Model
 # ==============================================================================
+# Association table: many-to-many relationship between analysis runs and findings
+analysis_run_findings = Table(
+    "analysis_run_findings",
+    Base.metadata,
+    Column(
+        "analysis_run_id",
+        String(36),
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    Column(
+        "finding_id",
+        String(36),
+        ForeignKey("findings.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    Column(
+        "created_at",
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    ),
+)
+
+
 class AnalysisRun(Base):
     __tablename__ = "analysis_runs"
 
@@ -136,6 +165,12 @@ class AnalysisRun(Base):
     )
     findings: Mapped[list["Finding"]] = relationship(
         "Finding", back_populates="analysis_run", cascade="all, delete-orphan"
+    )
+    associated_findings: Mapped[list["Finding"]] = relationship(
+        "Finding",
+        secondary=analysis_run_findings,
+        back_populates="associated_runs",
+        lazy="selectin",
     )
 
 
@@ -230,6 +265,11 @@ class Finding(Base):
 
     # Relationships
     analysis_run: Mapped["AnalysisRun"] = relationship("AnalysisRun", back_populates="findings")
+    associated_runs: Mapped[list["AnalysisRun"]] = relationship(
+        "AnalysisRun",
+        secondary=analysis_run_findings,
+        back_populates="associated_findings",
+    )
     recommendations: Mapped[list["Recommendation"]] = relationship(
         "Recommendation", back_populates="finding", cascade="all, delete-orphan"
     )

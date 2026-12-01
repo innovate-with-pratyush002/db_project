@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.database.models import (
     AnalysisRun,
@@ -14,6 +14,7 @@ from app.database.models import (
     Project,
     Query,
     QueryExecution,
+    analysis_run_findings,
 )
 from app.services.analysis_service import (
     calculate_health_score,
@@ -318,6 +319,141 @@ class TestEndToEndAnalysisPipeline:
             # Verify each finding has details_json with status = "OPEN"
             for f in findings:
                 assert f.details_json.get("status") == "OPEN"
+
+    @pytest.mark.asyncio
+    async def test_deduplication_preserves_findings_and_health_score_in_subsequent_run(self):
+        """Verify that when an N+1 finding is detected again in a subsequent run:
+        1. Deduplication prevents duplicate row in findings table.
+        2. The second run still reflects the HIGH severity finding in its health score and findings list.
+        """
+        project_id = str(uuid.uuid4())
+        run1_id = str(uuid.uuid4())
+        run2_id = str(uuid.uuid4())
+
+        async with session_factory() as db:
+            project = Project(id=project_id, name="Deduplication Test Project")
+            run1 = AnalysisRun(id=run1_id, project_id=project_id, status=AnalysisStatus.PENDING)
+            db.add_all([project, run1])
+            await db.flush()
+
+            t0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+            # Query 1: Parent
+            q_parent = Query(
+                id=str(uuid.uuid4()),
+                project_id=project_id,
+                normalized_pattern="SELECT * FROM users WHERE active = ?",
+                raw_example="SELECT * FROM users WHERE active = true",
+            )
+            # Query 2: Child
+            q_child = Query(
+                id=str(uuid.uuid4()),
+                project_id=project_id,
+                normalized_pattern="SELECT * FROM orders WHERE user_id = ?",
+                raw_example="SELECT * FROM orders WHERE user_id = 1",
+            )
+            db.add_all([q_parent, q_child])
+            await db.flush()
+
+            # Executions for Run 1
+            db.add(
+                QueryExecution(
+                    query_id=q_parent.id,
+                    analysis_run_id=run1_id,
+                    execution_time_ms=10.0,
+                    timestamp=t0,
+                    call_location_file="app/views.py",
+                    call_location_line=42,
+                )
+            )
+            for i in range(55):
+                db.add(
+                    QueryExecution(
+                        query_id=q_child.id,
+                        analysis_run_id=run1_id,
+                        execution_time_ms=5.0,
+                        timestamp=t0 + timedelta(milliseconds=(i + 1) * 20),
+                        call_location_file="app/views.py",
+                        call_location_line=45,
+                    )
+                )
+            await db.commit()
+
+            # Run 1 execution
+            completed_run1 = await run_analysis_pipeline(analysis_run_id=run1_id, db=db, check_prior_open_findings=True)
+            assert completed_run1.status == AnalysisStatus.COMPLETED
+            assert completed_run1.health_score < 100.0
+
+            # Verify finding created in DB
+            findings_run1_stmt = (
+                select(Finding)
+                .join(analysis_run_findings, Finding.id == analysis_run_findings.c.finding_id)
+                .where(analysis_run_findings.c.analysis_run_id == run1_id)
+            )
+            findings_run1 = list((await db.execute(findings_run1_stmt)).scalars().all())
+            n1_finding1 = next((f for f in findings_run1 if f.type == FindingType.N_PLUS_ONE), None)
+            assert n1_finding1 is not None
+            assert n1_finding1.severity == FindingSeverity.HIGH
+
+            # Count total rows in findings table for this project
+            count_findings_stmt = select(func.count(Finding.id)).where(Finding.analysis_run_id == run1_id)
+            total_findings_db_run1 = (await db.execute(count_findings_stmt)).scalar_one()
+            assert total_findings_db_run1 >= 1
+
+            # --- Now Run 2 on the SAME unchanged code ---
+            run2 = AnalysisRun(id=run2_id, project_id=project_id, status=AnalysisStatus.PENDING)
+            db.add(run2)
+            await db.flush()
+
+            t1 = t0 + timedelta(hours=1)
+            # Executions for Run 2 (same queries, same file and line)
+            db.add(
+                QueryExecution(
+                    query_id=q_parent.id,
+                    analysis_run_id=run2_id,
+                    execution_time_ms=10.0,
+                    timestamp=t1,
+                    call_location_file="app/views.py",
+                    call_location_line=42,
+                )
+            )
+            for i in range(55):
+                db.add(
+                    QueryExecution(
+                        query_id=q_child.id,
+                        analysis_run_id=run2_id,
+                        execution_time_ms=5.0,
+                        timestamp=t1 + timedelta(milliseconds=(i + 1) * 20),
+                        call_location_file="app/views.py",
+                        call_location_line=45,
+                    )
+                )
+            await db.commit()
+
+            # Run 2 execution
+            completed_run2 = await run_analysis_pipeline(analysis_run_id=run2_id, db=db, check_prior_open_findings=True)
+            assert completed_run2.status == AnalysisStatus.COMPLETED
+
+            # Crucial assertion 1: Health score of Run 2 must NOT be 100.0 / healthy!
+            # It must match the penalized health score reflecting all active findings
+            assert completed_run2.health_score == completed_run1.health_score
+            assert completed_run2.health_score < 100.0
+
+            # Crucial assertion 2: No duplicate database row in findings table!
+            total_findings_all = (await db.execute(select(func.count(Finding.id)).where(Finding.analysis_run_id.in_([run1_id, run2_id])))).scalar_one()
+            assert total_findings_all == total_findings_db_run1  # No duplicate rows created in DB
+
+            # Crucial assertion 3: Run 2's associated findings list still reflects the HIGH N+1 finding!
+            findings_run2_stmt = (
+                select(Finding)
+                .join(analysis_run_findings, Finding.id == analysis_run_findings.c.finding_id)
+                .where(analysis_run_findings.c.analysis_run_id == run2_id)
+            )
+            findings_run2 = list((await db.execute(findings_run2_stmt)).scalars().all())
+            n1_finding2 = next((f for f in findings_run2 if f.type == FindingType.N_PLUS_ONE), None)
+            assert n1_finding2 is not None
+            assert n1_finding2.id == n1_finding1.id
+            assert n1_finding2.severity == FindingSeverity.HIGH
 
 
 # ==============================================================================

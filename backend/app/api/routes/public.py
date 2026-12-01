@@ -6,14 +6,14 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query as QueryParam, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.schemas.analysis import PublicReportResponse
 from app.api.schemas.findings import FindingDetailResponse
 from app.core.security import limiter, verify_report_token
-from app.database.models import AnalysisRun, Finding
+from app.database.models import AnalysisRun, Finding, analysis_run_findings
 from app.database.session import get_db
 
 logger = logging.getLogger("app.api.routes.public")
@@ -69,7 +69,16 @@ async def get_public_report(
             selectinload(Finding.recommendations),
             selectinload(Finding.ai_explanations),
         )
-        .where(Finding.analysis_run_id == run.id)
+        .where(
+            or_(
+                Finding.analysis_run_id == run.id,
+                Finding.id.in_(
+                    select(analysis_run_findings.c.finding_id).where(
+                        analysis_run_findings.c.analysis_run_id == run.id
+                    )
+                ),
+            )
+        )
         .order_by(Finding.created_at.asc())
     )
     findings = list((await db.execute(findings_stmt)).scalars().all())
@@ -94,7 +103,7 @@ async def get_public_report(
         finding_details.append(
             FindingDetailResponse(
                 id=f.id,
-                analysis_run_id=f.analysis_run_id,
+                analysis_run_id=run.id,
                 type=f.type,
                 severity=f.severity,
                 file_path=f.file_path,

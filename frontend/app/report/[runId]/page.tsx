@@ -14,11 +14,19 @@ import { HealthScoreGauge } from '@/components/dashboard/HealthScoreGauge';
 import { PublicFindingCard } from '@/components/report/PublicFindingCard';
 import type { PublicReportData } from '@/types/api';
 
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  'http://localhost:8000/api/v1'
-).replace(/\/$/, '');
+function getApiBaseUrl(): string {
+  if (typeof window === 'undefined') {
+    if (process.env.INTERNAL_API_URL) return process.env.INTERNAL_API_URL.replace(/\/$/, '');
+    if (process.env.HOSTNAME === '0.0.0.0' || process.env.NEXT_PUBLIC_API_URL?.includes('localhost:8000')) {
+      return 'http://analyzer-api:8000/api/v1';
+    }
+  }
+  return (
+    process.env.NEXT_PUBLIC_API_URL ||
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    'http://localhost:8000/api/v1'
+  ).replace(/\/$/, '');
+}
 
 interface ReportPageProps {
   params: Promise<{ runId: string }>;
@@ -33,9 +41,11 @@ async function fetchPublicReport(
     return { data: null, error: 'missing_token' };
   }
 
+  const cleanToken = token.trim().replace(/ /g, '+');
+
   try {
     const res = await fetch(
-      `${API_BASE_URL}/public/report/${encodeURIComponent(runId)}?token=${encodeURIComponent(token.trim())}`,
+      `${getApiBaseUrl()}/public/report/${encodeURIComponent(runId)}?token=${encodeURIComponent(cleanToken)}`,
       {
         cache: 'no-store',
         headers: {

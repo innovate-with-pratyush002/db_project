@@ -2,8 +2,8 @@ import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query as QueryParam, Request, Response, status
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import verify_project_access, verify_run_access
@@ -15,7 +15,15 @@ from app.api.schemas.analysis import (
 from app.api.schemas.common import PaginatedResponse, PaginationParams
 from app.core.config import settings
 from app.core.security import generate_report_token, limiter
-from app.database.models import AnalysisRun, AnalysisStatus, Finding, Project
+from app.database.models import (
+    AnalysisRun,
+    AnalysisStatus,
+    Finding,
+    Project,
+    Query,
+    QueryExecution,
+    analysis_run_findings,
+)
 from app.database.session import get_db
 from app.services.analysis_service import run_analysis_pipeline_background
 
@@ -35,6 +43,7 @@ async def trigger_project_analysis(
     response: Response,
     project_id: str,
     background_tasks: BackgroundTasks,
+    force: bool = QueryParam(False, description="Force a new analysis run even if 0 new queries were captured"),
     project: Project = Depends(verify_project_access),
     db: AsyncSession = Depends(get_db),
 ) -> AnalysisTriggerResponse:
@@ -43,7 +52,56 @@ async def trigger_project_analysis(
     Returns immediately with an analysis_run_id (status: PENDING) so the client
     or CLI request does not time out on long analyses.
     Strictly protected against IDOR (requires valid project access).
+
+    If no new queries were captured since the previous run, returns HTTP 200 with
+    status="NO_NEW_QUERIES" and the previous report URL instead of creating an empty run.
     """
+    # 1. Check for unassigned queries captured for this project
+    unassigned_stmt = (
+        select(func.count(QueryExecution.id))
+        .join(Query, QueryExecution.query_id == Query.id)
+        .where(
+            Query.project_id == project.id,
+            QueryExecution.analysis_run_id.is_(None),
+        )
+    )
+    unassigned_count = (await db.execute(unassigned_stmt)).scalar_one()
+
+    # 2. Check if there are 0 new queries and a previous run exists
+    if not force and unassigned_count == 0:
+        prior_run_stmt = (
+            select(AnalysisRun)
+            .where(
+                AnalysisRun.project_id == project.id,
+                AnalysisRun.status == AnalysisStatus.COMPLETED,
+            )
+            .order_by(AnalysisRun.completed_at.desc(), AnalysisRun.started_at.desc())
+            .limit(1)
+        )
+        prior_run = (await db.execute(prior_run_stmt)).scalar_one_or_none()
+        if prior_run:
+            token = generate_report_token(project.id, prior_run.id)
+            base_url = settings.DASHBOARD_BASE_URL.rstrip("/")
+            prev_report_url = f"{base_url}/report/{prior_run.id}?token={token}"
+
+            response.status_code = status.HTTP_200_OK
+            logger.info(
+                "No new queries captured for project %s since last run %s. Returning NO_NEW_QUERIES.",
+                project.id,
+                prior_run.id,
+            )
+            return AnalysisTriggerResponse(
+                analysis_run_id=None,
+                id=None,
+                project_id=project.id,
+                status="NO_NEW_QUERIES",
+                message="No new queries captured since your last analysis run.",
+                new_queries_found=False,
+                unassigned_queries_count=0,
+                previous_run_id=prior_run.id,
+                previous_report_url=prev_report_url,
+            )
+
     run_id = str(uuid.uuid4())
     run = AnalysisRun(
         id=run_id,
@@ -77,6 +135,8 @@ async def trigger_project_analysis(
         project_id=project.id,
         status=status_str,
         message="Analysis pipeline queued in background",
+        new_queries_found=True,
+        unassigned_queries_count=unassigned_count,
     )
 
 
@@ -138,9 +198,17 @@ async def get_analysis_run(
     """Retrieve status, health score, query volume, and findings count for an analysis run (IDOR protected)."""
     run, project = run_access
 
+    run_condition = or_(
+        Finding.analysis_run_id == run.id,
+        Finding.id.in_(
+            select(analysis_run_findings.c.finding_id).where(
+                analysis_run_findings.c.analysis_run_id == run.id
+            )
+        ),
+    )
     findings_stmt = (
         select(Finding.severity, func.count(Finding.id))
-        .where(Finding.analysis_run_id == run.id)
+        .where(run_condition)
         .group_by(Finding.severity)
     )
     severity_counts = dict((await db.execute(findings_stmt)).all())

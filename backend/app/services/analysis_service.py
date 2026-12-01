@@ -27,6 +27,7 @@ from app.database.models import (
     Project,
     Query,
     QueryExecution,
+    analysis_run_findings,
 )
 from app.database.session import async_session_factory
 from app.detectors.excessive_fetch import detect_and_persist_excessive_fetch
@@ -239,7 +240,7 @@ async def run_analysis_pipeline(
         run_findings = list((await db.execute(all_run_findings_stmt)).scalars().all())
 
         # Check existing open findings in prior runs of this project if requested
-        prior_open_fingerprints: set[tuple[str, str, int | str]] = set()
+        prior_open_map: dict[tuple[str, str, int | str], Finding] = {}
         if check_prior_open_findings:
             prior_stmt = (
                 select(Finding)
@@ -253,7 +254,7 @@ async def run_analysis_pipeline(
             for pf in prior_findings:
                 status = (pf.details_json or {}).get("status", "OPEN")
                 if status == "OPEN":
-                    prior_open_fingerprints.add(compute_finding_fingerprint(pf))
+                    prior_open_map[compute_finding_fingerprint(pf)] = pf
 
         seen_in_this_run: set[tuple[str, str, int | str]] = set()
         unique_active_findings: list[Finding] = []
@@ -268,12 +269,41 @@ async def run_analysis_pipeline(
                 f.details_json = curr_details
 
             # Check duplicate within this run OR duplicate of already open finding in project
-            if fp in seen_in_this_run or (check_prior_open_findings and fp in prior_open_fingerprints):
-                logger.info("Deduplicating redundant finding %s (%s)", f.id, fp)
+            if fp in seen_in_this_run:
+                logger.info("Deduplicating intra-run redundant finding %s (%s)", f.id, fp)
                 await db.delete(f)
+            elif check_prior_open_findings and fp in prior_open_map:
+                existing_finding = prior_open_map[fp]
+                logger.info(
+                    "Deduplicating finding %s matching prior open finding %s (%s); linking to current run",
+                    f.id,
+                    existing_finding.id,
+                    fp,
+                )
+                await db.delete(f)
+                seen_in_this_run.add(fp)
+                unique_active_findings.append(existing_finding)
             else:
                 seen_in_this_run.add(fp)
                 unique_active_findings.append(f)
+
+        await db.flush()
+
+        # Link all unique_active_findings to this run via analysis_run_findings association table
+        existing_links_stmt = select(analysis_run_findings.c.finding_id).where(
+            analysis_run_findings.c.analysis_run_id == analysis_run_id
+        )
+        existing_linked_ids = set((await db.execute(existing_links_stmt)).scalars().all())
+
+        for active_f in unique_active_findings:
+            if active_f.id not in existing_linked_ids:
+                await db.execute(
+                    analysis_run_findings.insert().values(
+                        analysis_run_id=analysis_run_id,
+                        finding_id=active_f.id,
+                    )
+                )
+                existing_linked_ids.add(active_f.id)
 
         await db.flush()
 

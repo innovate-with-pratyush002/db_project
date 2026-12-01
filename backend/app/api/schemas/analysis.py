@@ -6,13 +6,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class AnalysisTriggerResponse(BaseModel):
-    """Immediate response after queuing an asynchronous background analysis run."""
+    """Immediate response after queuing or evaluating an analysis run."""
 
-    analysis_run_id: str
+    analysis_run_id: str | None = None
     id: str | None = None
     project_id: str
     status: str
     message: str
+    new_queries_found: bool = True
+    unassigned_queries_count: int = 0
+    previous_run_id: str | None = None
+    previous_report_url: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

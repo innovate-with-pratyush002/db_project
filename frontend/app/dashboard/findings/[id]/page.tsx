@@ -19,6 +19,10 @@ import { ResolveFindingButton } from '@/components/ResolveFindingButton';
 import type { FindingDetail, FindingStatus } from '@/types/api';
 
 const API_BASE_URL = (
+  process.env.INTERNAL_API_URL ||
+  (typeof window === 'undefined' && (process.env.HOSTNAME === '0.0.0.0' || process.env.NEXT_PUBLIC_API_URL?.includes('localhost:8000'))
+    ? 'http://analyzer-api:8000/api/v1'
+    : null) ||
   process.env.NEXT_PUBLIC_API_URL ||
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   'http://localhost:8000/api/v1'

@@ -4,7 +4,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query as QueryParam
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -21,6 +21,7 @@ from app.database.models import (
     FindingSeverity,
     FindingType,
     Project,
+    analysis_run_findings,
 )
 from app.database.session import get_db
 
@@ -47,8 +48,16 @@ async def list_analysis_run_findings(
     """
     run, project = run_access
 
-    stmt = select(Finding).where(Finding.analysis_run_id == run.id)
-    count_stmt = select(func.count(Finding.id)).where(Finding.analysis_run_id == run.id)
+    run_condition = or_(
+        Finding.analysis_run_id == run.id,
+        Finding.id.in_(
+            select(analysis_run_findings.c.finding_id).where(
+                analysis_run_findings.c.analysis_run_id == run.id
+            )
+        ),
+    )
+    stmt = select(Finding).where(run_condition)
+    count_stmt = select(func.count(Finding.id)).where(run_condition)
 
     if severity is not None:
         stmt = stmt.where(Finding.severity == severity)

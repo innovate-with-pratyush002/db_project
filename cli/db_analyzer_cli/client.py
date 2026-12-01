@@ -105,11 +105,8 @@ def trigger_and_await_analysis(
     trigger_data = _make_request(trigger_endpoint, method="POST", data=b"{}", headers=headers)
     run_id = trigger_data.get("analysis_run_id") or trigger_data.get("id")
 
-    # If already completed synchronously (e.g. mock response)
-    if trigger_data.get("status") == "COMPLETED":
-        return trigger_data
-
-    if not run_id:
+    # If already completed or no new queries to analyze
+    if trigger_data.get("status") in ("COMPLETED", "NO_NEW_QUERIES", "NO_QUERIES") or not run_id:
         return trigger_data
 
     status_endpoint = f"{backend_url}/projects/{project_id}/runs/{run_id}"

@@ -218,3 +218,37 @@ def test_start_backend_analysis_failure(initialized_project):
         assert result.exit_code == 1
         assert "Error: Analysis run failed on the backend server." in result.output
         assert "Traceback" not in result.output
+
+
+def test_start_no_new_queries_message(initialized_project):
+    """Verify friendly guidance message is printed when no new queries were captured since last run."""
+    mock_response = {
+        "status": "NO_NEW_QUERIES",
+        "new_queries_found": False,
+        "message": "No new queries captured since your last analysis run.",
+        "previous_run_id": "run_prev_123",
+        "previous_report_url": "http://localhost:3000/report/run_prev_123?token=jwt_prev_abc",
+    }
+
+    with patch("db_analyzer_cli.commands.analyze.update_target_database") as mock_update, \
+         patch("db_analyzer_cli.commands.analyze.trigger_and_await_analysis") as mock_trigger:
+        mock_update.return_value = {"status": "ok"}
+        mock_trigger.return_value = mock_response
+
+        result = runner.invoke(app, ["start", "--dir", str(initialized_project)])
+        assert result.exit_code == 0
+        output = result.output
+
+        assert "========================================" in output
+        assert "Database Performance Analysis" in output
+        assert "No new queries captured since your last analysis run." in output
+        assert "This usually means your application hasn't executed any new database" in output
+        assert "queries through the SDK since you last ran `db-analyzer start`." in output
+        assert "To generate a new report:" in output
+        assert "1. Run your application again so it executes some queries" in output
+        assert "2. Then run `db-analyzer start` again" in output
+        assert "Your previous report is still available:" in output
+        assert "http://localhost:3000/report/run_prev_123?token=jwt_prev_abc" in output
+        # Should not show misleading 0/0/0/0 summary or generic "Analysis completed."
+        assert "Queries Analyzed: 0" not in output
+        assert "Analysis completed." not in output

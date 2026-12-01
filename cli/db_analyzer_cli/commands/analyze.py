@@ -99,7 +99,32 @@ def run_start_or_analyze(project_dir: Path) -> None:
         typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
-    # Step 5: Format and print summary block
+    # Step 5: Check for zero new queries case
+    if (
+        analysis_result.get("status") in ("NO_NEW_QUERIES", "NO_QUERIES")
+        or analysis_result.get("new_queries_found") is False
+    ):
+        prev_report_url = (
+            analysis_result.get("previous_report_url")
+            or analysis_result.get("report_url")
+            or analysis_result.get("dashboard_url")
+        )
+        typer.echo("========================================")
+        typer.echo("Database Performance Analysis")
+        typer.echo("========================================")
+        typer.echo("No new queries captured since your last analysis run.\n")
+        typer.echo("This usually means your application hasn't executed any new database")
+        typer.echo("queries through the SDK since you last ran `db-analyzer start`.\n")
+        typer.echo("To generate a new report:")
+        typer.echo("1. Run your application again so it executes some queries")
+        typer.echo("2. Then run `db-analyzer start` again")
+        if prev_report_url:
+            typer.echo()
+            typer.echo("Your previous report is still available:")
+            typer.echo(prev_report_url)
+        return
+
+    # Step 6: Format and print summary block
     queries_analyzed = (
         analysis_result.get("total_queries_analyzed")
         or analysis_result.get("queries_analyzed")

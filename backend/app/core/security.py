@@ -18,7 +18,10 @@ from jose import JWTError, jwt
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+import logging
 from app.core.config import settings
+
+logger = logging.getLogger("app.core.security")
 
 # ==============================================================================
 # 1. Rate Limiting Setup (SlowAPI)
@@ -260,7 +263,7 @@ def generate_report_token(
         "exp": int(expire.timestamp()),
     }
 
-    secret = settings.REPORT_LINK_SECRET or "dev_fallback_report_link_secret_key"
+    secret = settings.REPORT_LINK_SECRET or "dev_only_report_link_secret_key_minimum_32_chars_long!"
     return jwt.encode(to_encode, secret, algorithm=settings.JWT_ALGORITHM)
 
 
@@ -275,10 +278,11 @@ def verify_report_token(token: str) -> dict[str, Any]:
     Raises:
         ValueError: If token signature is invalid, expired, or has wrong scope.
     """
-    secret = settings.REPORT_LINK_SECRET or "dev_fallback_report_link_secret_key"
+    clean_token = token.strip().replace(" ", "+")
+    secret = settings.REPORT_LINK_SECRET or "dev_only_report_link_secret_key_minimum_32_chars_long!"
     try:
         payload = jwt.decode(
-            token,
+            clean_token,
             secret,
             algorithms=[settings.JWT_ALGORITHM],
             options={"verify_exp": True},
